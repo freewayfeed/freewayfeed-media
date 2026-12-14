@@ -4,7 +4,9 @@ Usage:
   python3 tools/ff.py breaking  out.jpg '{"headline": "...", "sub": "...", "tag": "405 FWY", "source": "KTLA"}'
   python3 tools/ff.py spotted   out.jpg '{"title": "...", "caption": "...", "credit": "@user", "photo": "path/or/empty"}'
   python3 tools/ff.py poll      out.jpg '{"question": "...", "a": "...", "b": "..."}'
-All outputs are 1080x1920 JPEG stories.
+  python3 tools/ff.py card       out.jpg '{"text": "...", "tag": "BREAKING" (optional), "photo": "path" (optional), "credit": "..." (optional)}'   -> 1080x1350 feed post
+  python3 tools/ff.py card_story out.jpg  (same fields) -> 1080x1920 story
+card / card_story are the MAIN house style. The others are older sunset templates.
 """
 import json, math, random, sys, textwrap
 import numpy as np
@@ -266,6 +268,87 @@ def poll(c):
     return img
 
 
+# ---------------- card style (text post + photo, social-card look) ----------------
+def avatar(size):
+    a = Image.new("RGBA", (size * 4, size * 4), (0, 0, 0, 0))
+    d = ImageDraw.Draw(a)
+    S = size * 4
+    d.ellipse([0, 0, S - 1, S - 1], fill=GOLD + (255,))
+    # freeway-shield shape
+    sw, sh_ = S * 0.56, S * 0.6
+    x0, y0 = (S - sw) / 2, S * 0.2
+    d.rounded_rectangle([x0, y0, x0 + sw, y0 + sh_ * 0.55], radius=S * 0.06, fill=INK + (255,))
+    d.polygon([(x0, y0 + sh_ * 0.4), (x0 + sw, y0 + sh_ * 0.4), (S / 2, y0 + sh_)], fill=INK + (255,))
+    f = anton(int(S * 0.3))
+    t = "FF"
+    tw = d.textlength(t, font=f)
+    d.text(((S - tw) / 2, y0 + S * 0.01), t, font=f, fill=GOLD + (255,))
+    return a.resize((size, size), Image.LANCZOS)
+
+
+def card(c, story=False):
+    """White social card: avatar + name + handle, post text, rounded photo."""
+    CW, CH = (1080, 1920) if story else (1080, 1350)
+    BG = (255, 255, 255)
+    TXT = (15, 20, 25)
+    GREY = (83, 100, 113)
+    img = Image.new("RGB", (CW, CH), BG)
+    d = ImageDraw.Draw(img)
+    M = 70
+    top = 200 if story else 70
+    av = 150 if story else 120
+    k = 1.25 if story else 1.0
+    img.paste(avatar(av), (M, top), avatar(av))
+    d.text((M + av + 28, top + int(14 * k)), "Freeway Feed", font=inter("Bold", int(46 * k)), fill=TXT)
+    d.text((M + av + 28, top + int(72 * k)), "@freewayfeed", font=inter("Regular", int(38 * k)), fill=GREY)
+    y = top + av + 44
+    text = c["text"]
+    tag = c.get("tag")  # e.g. BREAKING
+    maxw = CW - 2 * M
+    # fit text: 2-6 lines
+    for size in range(int(60 * k), 33, -2):
+        f = inter("Regular", size)
+        fb = inter("Bold", size)
+        words = ([tag.upper() + ":"] if tag else []) + text.split()
+        lines, cur = [], []
+        for w_ in words:
+            trial = cur + [w_]
+            lw = sum(d.textlength(x + " ", font=(fb if (tag and i == 0 and not lines) else f)) for i, x in enumerate(trial))
+            if lw <= maxw or not cur:
+                cur = trial
+            else:
+                lines.append(cur); cur = [w_]
+        lines.append(cur)
+        lh = int(size * 1.38)
+        photo_min = (CH - 220 if story else CH - 70) - (y + len(lines) * lh + 36)
+        if len(lines) <= 6 and photo_min >= (520 if not story else 820):
+            break
+    for li, ln in enumerate(lines):
+        x = M
+        for i, w_ in enumerate(ln):
+            is_tag = tag and li == 0 and i == 0
+            ff_ = fb if is_tag else f
+            d.text((x, y), w_, font=ff_, fill=(RED if is_tag else TXT))
+            x += d.textlength(w_ + " ", font=ff_)
+        y += lh
+    y += 24
+    # photo
+    pb = (CH - 200) if story else (CH - 70)
+    box = (CW - 2 * M, pb - y)
+    if c.get("photo"):
+        ph = ImageOps.fit(Image.open(c["photo"]).convert("RGB"), box, centering=(0.5, 0.4))
+    else:
+        ph = ImageOps.fit(scene(seed=3), box, centering=(0.5, 0.62))
+    m = Image.new("L", box, 0)
+    ImageDraw.Draw(m).rounded_rectangle([0, 0, box[0], box[1]], radius=34, fill=255)
+    img.paste(ph, (M, y), m)
+    ImageDraw.Draw(img).rounded_rectangle([M, y, M + box[0], y + box[1]], radius=34, outline=(225, 230, 235), width=2)
+    if c.get("credit"):
+        d.text((M, pb + 14), "Photo: " + c["credit"], font=inter("Regular", 30), fill=GREY)
+    return img
+
+
 if __name__ == "__main__":
     kind, out, data = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
-    {"breaking": breaking, "spotted": spotted, "poll": poll}[kind](data).save(out, "JPEG", quality=90)
+    {"breaking": breaking, "spotted": spotted, "poll": poll,
+     "card": lambda c: card(c), "card_story": lambda c: card(c, story=True)}[kind](data).save(out, "JPEG", quality=90)
