@@ -270,20 +270,16 @@ def poll(c):
 
 # ---------------- card style (text post + photo, social-card look) ----------------
 def avatar(size):
-    a = Image.new("RGBA", (size * 4, size * 4), (0, 0, 0, 0))
-    d = ImageDraw.Draw(a)
+    """Profile logo (assets/avatar.png), cropped to a circle."""
+    import os
+    src = Image.open(os.path.join(os.path.dirname(__file__), "..", "assets", "avatar.png")).convert("RGB")
     S = size * 4
-    d.ellipse([0, 0, S - 1, S - 1], fill=GOLD + (255,))
-    # freeway-shield shape
-    sw, sh_ = S * 0.56, S * 0.6
-    x0, y0 = (S - sw) / 2, S * 0.2
-    d.rounded_rectangle([x0, y0, x0 + sw, y0 + sh_ * 0.55], radius=S * 0.06, fill=INK + (255,))
-    d.polygon([(x0, y0 + sh_ * 0.4), (x0 + sw, y0 + sh_ * 0.4), (S / 2, y0 + sh_)], fill=INK + (255,))
-    f = anton(int(S * 0.3))
-    t = "FF"
-    tw = d.textlength(t, font=f)
-    d.text(((S - tw) / 2, y0 + S * 0.01), t, font=f, fill=GOLD + (255,))
-    return a.resize((size, size), Image.LANCZOS)
+    src = ImageOps.fit(src, (S, S), Image.LANCZOS)
+    m = Image.new("L", (S, S), 0)
+    ImageDraw.Draw(m).ellipse([0, 0, S - 1, S - 1], fill=255)
+    out = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    out.paste(src, (0, 0), m)
+    return out.resize((size, size), Image.LANCZOS)
 
 
 def card(c, story=False):
